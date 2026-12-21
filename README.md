@@ -1,3 +1,7 @@
+> **This fork adds stereoscopic 3D to the Nintendo 3DS version of Duke Nukem 3D** (branch `stereo-3d`): see
+> [platform/3DS/STEREO.md](platform/3DS/STEREO.md). The 3DS port is the work of
+> [AlexanderV387](https://github.com/AlexanderV387/NBlood); everything below is the original README.
+
 # NBlood / Rednukem / PCExhumed
 Reverse-engineered ports of Build games using EDuke32 engine technology and development principles
 

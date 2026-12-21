@@ -39,6 +39,7 @@ extern "C" {
 # include "pgl/pgl.h"
 }
 # include "n3dsbits.h"
+# include <sys/stat.h>
 
 static SDL_GLContext n3ds_gl_open(void)
 {
@@ -54,12 +55,77 @@ static SDL_GLContext n3ds_gl_open(void)
     return (SDL_GLContext) 1;
 }
 
+// Spike test tool: with /3ds/eduke32/shots/ present, both eyes' images
+// every 4 seconds as shotNN.bmp (left) and shotNNr.bmp (right), 40 names.
+static void n3ds_eye_shots(void)
+{
+    static int checked = -1, number;
+    static uint32_t last;
+    static uint32_t *rgba;
+
+    if (checked < 0)
+    {
+        struct stat st;
+        checked = stat("/3ds/eduke32/shots", &st) == 0;
+    }
+
+    uint32_t const now = SDL_GetTicks();
+
+    if (!checked || now - last < 4000 || !pglStereo())
+        return;
+    last = now;
+
+    if (!rgba && !(rgba = (uint32_t *) malloc(400 * 240 * 4)))
+        return;
+
+    for (int eye = 0; eye < 2; eye++)
+    {
+        char name[64];
+        snprintf(name, sizeof(name), "/3ds/eduke32/shots/shot%02d%s.bmp", number, eye ? "r" : "");
+        pglReadEye(eye ? PGL_EYE_RIGHT : PGL_EYE_LEFT, (unsigned int *) rgba);
+
+        FILE *f = fopen(name, "wb");
+        if (!f)
+            continue;
+
+        uint8_t h[54] = { 'B', 'M' };
+        uint32_t const size = 54 + 400 * 240 * 3;
+        memcpy(h + 2, &size, 4);
+        h[10] = 54; h[14] = 40;
+        int32_t const w = 400, hh = 240;
+        memcpy(h + 18, &w, 4);
+        memcpy(h + 22, &hh, 4);
+        h[26] = 1; h[28] = 24;
+        fwrite(h, 1, 54, f);
+
+        static uint8_t row[400 * 3];
+        for (int y = 0; y < 240; y++)  // glReadPixels' rows: bottom up, as BMP's
+        {
+            uint8_t const *src = (uint8_t const *) (rgba + y * 400);
+            for (int x = 0; x < 400; x++)
+            {
+                row[x * 3 + 0] = src[x * 4 + 2];
+                row[x * 3 + 1] = src[x * 4 + 1];
+                row[x * 3 + 2] = src[x * 4 + 0];
+            }
+            fwrite(row, 1, sizeof(row), f);
+        }
+        fclose(f);
+    }
+
+    number = (number + 1) % 40;
+}
+
 static void n3ds_gl_swap(void)
 {
     int work_us, gpu_us;
 
+    n3ds_eye_shots();
+
     pglSetWide(n3ds_gpu_wide && n3ds_wide_supported());  // (the option may change)
     pglSwapBuffers();
+    // The next frame in stereo with the 3D slider up (instead of wide).
+    pglSetStereo(n3ds_stereo_wanted());
     pglFrameTimes(&work_us, &gpu_us);
     n3ds_present_bottom((const uint8_t *) curpalettefaded, work_us, gpu_us);
 }
@@ -540,6 +606,18 @@ int main(int argc, char *argv[])
     {
         argc = 1;
         argv = n3ds_argv;
+    }
+    // Spike test tool: /3ds/eduke32/autotest/ present: straight into E1L1
+    // (the emulator has no input to start a game with).
+    static char n3ds_test_v[] = "-v1", n3ds_test_l[] = "-l1";
+    static char *n3ds_test_argv[] = { n3ds_argv0, n3ds_test_v, n3ds_test_l, nullptr };
+    {
+        struct stat st;
+        if (stat("/3ds/eduke32/autotest", &st) == 0)
+        {
+            argc = 3;
+            argv = n3ds_test_argv;
+        }
     }
 
     // Before the log: it is written to the game's folder.

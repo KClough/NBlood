@@ -2886,6 +2886,17 @@ void G_N3DS_Init(void)
         g_n3dsConfigVersion = 4;
     }
 
+    // Stereo 3D's first settings made near things come out of the screen
+    // far past the weapon: the depth from version 5 (nearer convergence,
+    // less separation, a near limit).
+    if (g_n3dsConfigVersion < 5)
+    {
+        n3ds_stereo_sep  = 16;
+        n3ds_stereo_conv = 768;
+        n3ds_stereo_near = 640;
+        g_n3dsConfigVersion = 5;
+    }
+
     n3ds_draw_bottom = N3DS_DrawBottom;
     n3ds_in_game = N3DS_InGame;
     n3ds_save_on_suspend = N3DS_SaveOnSuspend;
