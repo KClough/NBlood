@@ -13,9 +13,11 @@ Pick one:
 - `duke3d.cia` puts the game on the HOME menu: install it with FBI. It has the same title ID as AlexanderV387's CIA, so it replaces that one. Settings and saves stay in `/3ds/eduke32/`.
 - `duke3d.3dsx` starts from the Homebrew Launcher: copy it to `/3ds/`
 
-**To see the 3D:** choose the GPU renderer in Options > Nintendo 3DS, then push the 3D slider up. The software renderer, which is the default, has no 3D. How to adjust the depth is in [STEREO.md](https://github.com/KClough/NBlood/blob/stereo-3d-release/platform/3DS/STEREO.md).
+**To see the 3D:** choose the GPU renderer in Options > Nintendo 3DS, then push the 3D slider up. The software renderer, which is the default, has no 3D. The top screen is 400 pixels wide in 3D and 800 without. How to adjust the depth is in [STEREO.md](https://github.com/KClough/NBlood/blob/stereo-3d-release/platform/3DS/STEREO.md).
 
-What has been tested: TODO (fill in after the console test). Mirrors and the security camera screens have not been tested in 3D, and the frame rate with 3D on has not been measured.
+**Smoother picture:** this version adds 2x anti-aliasing, smaller copies of the textures for the distance, and smooth textures by default. If it runs slowly, turn off Anti-aliasing in Options > Nintendo 3DS. Set Textures to Nearest there for the original sharp pixels.
+
+What has been tested: a CIA built from this same code just before the release works on my New 3DS. Mirrors and the security camera screens have not been tested in 3D, and the frame rate has not been measured.
 
 Please report problems with the 3D as [GitHub issues](https://github.com/KClough/NBlood/issues).
 
