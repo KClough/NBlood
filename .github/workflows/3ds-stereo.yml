@@ -1,0 +1,79 @@
+# Builds the New 3DS stereo version of Duke Nukem 3D. A push checks that it still builds; a tag named 3ds-v* also publishes duke3d.3dsx and duke3d.cia.
+name: 3DS stereo
+
+on:
+  push:
+    branches: [stereo-3d-release]
+    tags: ["3ds-v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: devkitpro/devkitarm:20260610
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build the libraries
+        run: sh tools/3ds/build-deps.sh
+      - name: Build
+        run: sh tools/3ds/build.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: program
+          path: |
+            eduke32.elf
+            eduke32.3dsx
+          if-no-files-found: error
+
+  cia:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: program
+      - name: Install makerom and bannertool
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/3ds/install-tools.sh
+      - name: Make the CIA
+        run: |
+          tools/3ds/make-cia.sh eduke32.elf duke3d.cia "Duke Nukem 3D" "Duke Nukem 3D" "AlexanderV387, EDuke32, NBlood" \
+            0xF3D5B CTR-H-DUKE platform/3DS/duke3d/icon.png platform/3DS/duke3d/banner.png platform/3DS/duke3d/banner.wav
+          mkdir files
+          mv duke3d.cia files/
+          mv eduke32.3dsx files/duke3d.3dsx
+          cp package/common/buildlic.txt files/BUILDLIC.TXT
+          cp package/common/gpl-2.0.txt files/GPL-2.0.txt
+          cd files && for f in duke3d.3dsx duke3d.cia; do sha256sum "$f" | tee "$f.sha256"; done
+      - uses: actions/upload-artifact@v7
+        with:
+          name: duke3d-3ds
+          path: files/*
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/3ds-v')
+    needs: cia
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: duke3d-3ds
+          path: files
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if grep -n TODO platform/3DS/RELEASE.md; then echo "RELEASE.md is not finished"; exit 1; fi
+          (cd files && sha256sum -c *.sha256)
+          gh release create "$TAG" files/* --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --prerelease --title "Duke Nukem 3D in stereo 3D for New 3DS ${TAG#3ds-}" --notes-file platform/3DS/RELEASE.md

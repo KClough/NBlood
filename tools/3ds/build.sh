@@ -11,6 +11,6 @@ git config --global --add safe.directory "$PWD" 2>/dev/null || true
 
 rm -f eduke32.elf
 make -j"$(nproc)" duke3d PLATFORM=3DS RELEASE=1
-smdhtool --create "Duke Nukem 3D" "EDuke32 for New 3DS" "AlexanderV387, EDuke32, NBlood" \
+smdhtool --create "Duke Nukem 3D" "Duke Nukem 3D" "AlexanderV387, EDuke32, NBlood" \
     platform/3DS/duke3d/icon.png eduke32.smdh
 3dsxtool eduke32.elf eduke32.3dsx --smdh=eduke32.smdh
