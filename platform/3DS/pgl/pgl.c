@@ -43,7 +43,13 @@
 // for the same drawing.
 static int x_scale = 1, want_x_scale = 1;
 #define TARGET_WIDTH (TOP_WIDTH * x_scale)
+// And its height: 480 with anti-aliasing (pglSetAA), every two rows then
+// mixed into one of the screen's by the copy that shows the image.
+static int y_scale = 1;
+static bool want_aa, aa_failed;
+#define TARGET_HEIGHT (TOP_HEIGHT * y_scale)
 static bool MakeTarget(void);
+static C3D_RenderTarget *NewTarget(void);
 
 #define COMMAND_BUFFER_SIZE (BIG_LINEAR ? 2 * 1024 * 1024 : 1024 * 1024)
 // The vertex buffer and the command list: twice as big with a bigger
@@ -691,20 +697,43 @@ static void BeginFrame(void)
   // with the old one.
   // Stereo 3D (pglSetStereo) and the wide mode exclude each other: with
   // stereo the top screen is 400x240, and the right eye has its own target.
-  if (((want_stereo ? 1 : want_x_scale) != x_scale || want_stereo != stereo) && !Closing())
+  // Anti-aliasing: the target twice as high, if the VRAM has room.
+  if (((want_stereo ? 1 : want_x_scale) != x_scale || want_stereo != stereo
+       || (want_aa && !aa_failed ? 2 : 1) != y_scale) && !Closing())
   {
     C3D_RenderTarget *old = target;
 
     StartFrame(false);
     C3D_FrameEnd(0);
     C3D_RenderTargetDelete(old);
+    target = NULL;
     if (target_right)
       C3D_RenderTargetDelete(target_right);
     target_right = NULL;
     stereo = false;
     x_scale = want_stereo ? 1 : want_x_scale;
+    y_scale = want_aa && !aa_failed ? 2 : 1;
 
-    if (!MakeTarget())
+    if (y_scale == 2)
+    {
+      // Both eyes' or none.
+      bool room = MakeTarget();
+
+      if (room && want_stereo)
+        room = (target_right = NewTarget()) != NULL;
+
+      if (!room)
+      {
+        printf("pgl: no room for anti-aliasing (%u KiB of VRAM free)\n", (unsigned) (vramSpaceFree() / 1024));
+        if (target)
+          C3D_RenderTargetDelete(target);
+        target = NULL;
+        aa_failed = true; // until it is asked for again
+        y_scale = 1;
+      }
+    }
+
+    if (!target && !MakeTarget())
     {
       // No room for the wide one: back to the other.
       x_scale = want_x_scale = x_scale == 2 ? 1 : 2;
@@ -713,7 +742,8 @@ static void BeginFrame(void)
 
     if (want_stereo && x_scale == 1)
     {
-      target_right = C3D_RenderTargetCreate(TOP_HEIGHT, TARGET_WIDTH, GPU_RB_RGBA8, GPU_RB_DEPTH24_STENCIL8);
+      if (!target_right)
+        target_right = NewTarget();
       stereo = target_right != NULL;
 
       if (!stereo)
@@ -726,7 +756,7 @@ static void BeginFrame(void)
     gfxSet3D(stereo);
     printf("pgl: stereo 3D %s\n", stereo ? "on" : "off");
 
-    printf("pgl: the top screen at %dx240\n", TARGET_WIDTH);
+    printf("pgl: the top screen at %dx240, drawn at %dx%d\n", TARGET_WIDTH, TARGET_WIDTH, TARGET_HEIGHT);
     viewport_dirty = true;
   }
 
@@ -800,9 +830,9 @@ static void FinishDrawing(void)
 // target's x, y, w, h.
 static void RotateRect(const int *rect, int *out)
 {
-  out[0] = rect[1];
+  out[0] = rect[1] * y_scale;
   out[1] = TARGET_WIDTH - (rect[0] + rect[2]) * x_scale;
-  out[2] = rect[3];
+  out[2] = rect[3] * y_scale;
   out[3] = rect[2] * x_scale;
 }
 
@@ -831,7 +861,7 @@ static bool DrawableArea(void)
   if (scissor_on)
   {
     RotateRect(scissor_box, r);
-    ClipRect(r, TOP_HEIGHT, TARGET_WIDTH);
+    ClipRect(r, TARGET_HEIGHT, TARGET_WIDTH);
 
     if (r[2] <= 0 || r[3] <= 0)
       return false;
@@ -849,7 +879,7 @@ static void ComputeViewport(void)
   if (scissor_on)
   {
     RotateRect(scissor_box, desired.scissor);
-    ClipRect(desired.scissor, TOP_HEIGHT, TARGET_WIDTH);
+    ClipRect(desired.scissor, TARGET_HEIGHT, TARGET_WIDTH);
   }
 
   if (memcmp(desired.viewport, applied.viewport, sizeof(desired.viewport))
@@ -1765,10 +1795,15 @@ static void DrawMode(GLenum mode, int first, int count)
 
 // The render target, x_scale times as wide as the top screen, and the
 // screen's mode to match (wide: 800x240, no 3D).
+static C3D_RenderTarget *NewTarget(void)
+{
+  return C3D_RenderTargetCreate(TARGET_HEIGHT, TARGET_WIDTH, GPU_RB_RGBA8, GPU_RB_DEPTH24_STENCIL8);
+}
+
 static bool MakeTarget(void)
 {
   gfxSetWide(x_scale == 2);
-  target = C3D_RenderTargetCreate(TOP_HEIGHT, TARGET_WIDTH, GPU_RB_RGBA8, GPU_RB_DEPTH24_STENCIL8);
+  target = NewTarget();
 
   if (!target)
     return false;
@@ -1776,7 +1811,7 @@ static bool MakeTarget(void)
   C3D_RenderTargetSetOutput(target, GFX_TOP, GFX_LEFT,
     GX_TRANSFER_FLIP_VERT(0) | GX_TRANSFER_OUT_TILED(0) | GX_TRANSFER_RAW_COPY(0)
     | GX_TRANSFER_IN_FORMAT(GX_TRANSFER_FMT_RGBA8) | GX_TRANSFER_OUT_FORMAT(GX_TRANSFER_FMT_RGBA8)
-    | GX_TRANSFER_SCALING(GX_TRANSFER_SCALE_NO));
+    | GX_TRANSFER_SCALING(y_scale == 2 ? GX_TRANSFER_SCALE_X : GX_TRANSFER_SCALE_NO));
   return true;
 }
 
@@ -1785,8 +1820,17 @@ void pglSetWide(bool wide)
   want_x_scale = wide ? 2 : 1;
 }
 
+void pglSetAA(bool on)
+{
+  if (!on)
+    aa_failed = false;
+  want_aa = on;
+}
+
 void pglSetStereo(bool on)
 {
+  if (on != want_stereo)
+    aa_failed = false; // other targets: another try
   want_stereo = on;
 }
 
@@ -2494,7 +2538,7 @@ static void ScreenQuad(const float *color, float z, int write, bool blend, bool 
   if (scissor)
   {
     RotateRect(scissor_box, r);
-    ClipRect(r, TOP_HEIGHT, TARGET_WIDTH);
+    ClipRect(r, TARGET_HEIGHT, TARGET_WIDTH);
 
     if (r[2] <= 0 || r[3] <= 0)
       return;
@@ -2548,11 +2592,11 @@ static void ScreenQuad(const float *color, float z, int write, bool blend, bool 
     C3D_StencilTest(false, GPU_ALWAYS, 0, 0xFF, 0);
   }
 
-  SetViewportRec(0, 0, TOP_HEIGHT, TARGET_WIDTH);
+  SetViewportRec(0, 0, TARGET_HEIGHT, TARGET_WIDTH);
   if (scissor)
   {
     RotateRect(scissor_box, r);
-    ClipRect(r, TOP_HEIGHT, TARGET_WIDTH);
+    ClipRect(r, TARGET_HEIGHT, TARGET_WIDTH);
     SetScissorRec(r[0], r[1], r[0] + r[2], r[1] + r[3]);
   }
 
@@ -3501,6 +3545,12 @@ static void TextureChanging(texture_t *t)
   }
 }
 
+// A texture's bytes, its smaller copies included.
+static u32 TexTotal(const texture_t *t)
+{
+  return C3D_TexCalcTotalSize(t->tex.size, t->tex.maxLevel);
+}
+
 static void FreeTextureData(texture_t *t)
 {
   if (t->has_data)
@@ -3673,7 +3723,10 @@ static void ApplySampling(texture_t *t)
     return;
 
   TextureChanging(t);
-  C3D_TexSetFilter(&t->tex, Filter(t->mag_filter), Filter(t->min_filter));
+  // With smaller copies (WriteMipmaps), far away always mixed from them,
+  // whatever the filter up close: single texels there flicker.
+  C3D_TexSetFilter(&t->tex, Filter(t->mag_filter), t->tex.maxLevel ? GPU_LINEAR : Filter(t->min_filter));
+  C3D_TexSetFilterMipmap(&t->tex, GPU_LINEAR);
   C3D_TexSetWrap(&t->tex, Wrap(t->wrap_s), Wrap(t->wrap_t));
 
   if (t == BoundTexture(0))
@@ -3956,14 +4009,73 @@ static void WriteTexelsTo(void *texels, texture_t *t, int xoffset, int yoffset, 
   }
 }
 
-static void FlushTexels(texture_t *t);
-
-static void WriteTexels(texture_t *t, int xoffset, int yoffset, int width, int height,
-                        GLenum format, const void *pixels)
+// The smaller copies: each a half of the one before, down to 8 texels (the
+// PICA200's least). Four texels' average, without the transparent ones'
+// color; as transparent as most of them are.
+static int MipLevels(int tex_width, int tex_height)
 {
-  WriteTexelsTo(t->tex.data, t, xoffset, yoffset, width, height, format, pixels);
-  FlushTexels(t);
+  int levels = 0, side = tex_width < tex_height ? tex_width : tex_height;
+
+  while (side > MIN_TEXTURE_SIZE)
+  {
+    side >>= 1;
+    ++levels;
+  }
+
+  return levels;
 }
+
+static void WriteMipmaps(void *texels, const texture_t *t)
+{
+  const GPU_TEXCOLOR fmt = t->tex.fmt;
+  int w = t->tex.width, h = t->tex.height, level, x, y, k;
+  u8 *from = texels;
+
+  for (level = 1; level <= t->tex.maxLevel; ++level)
+  {
+    u8 *to = from + w * h * TexelBytes(fmt);
+
+    for (y = 0; y < h / 2; ++y)
+      for (x = 0; x < w / 2; ++x)
+      {
+        u32 r = 0, g = 0, b = 0, a = 0, n = 0;
+
+        for (k = 0; k < 4; ++k)
+        {
+          const u32 p = GetTexel(from, fmt, TexelOffset(x * 2 + (k & 1), y * 2 + (k >> 1), w));
+
+          if ((p & 0xFF) == 0)
+            continue;
+          r += p >> 24;
+          g += (p >> 16) & 0xFF;
+          b += (p >> 8) & 0xFF;
+          a += p & 0xFF;
+          ++n;
+        }
+
+        if (n)
+        {
+          r /= n; g /= n; b /= n;
+          a = fmt == GPU_RGBA5551 ? (n >= 2 ? 255 : 0) : a / 4;
+        }
+
+        PutTexel(to, fmt, TexelOffset(x, y, w / 2), (r << 24) | (g << 16) | (b << 8) | a);
+      }
+
+    from = to;
+    w /= 2;
+    h /= 2;
+  }
+}
+
+static bool NewTexture(C3D_Tex *tex, int width, int height, GPU_TEXCOLOR fmt, int levels, bool vram)
+{
+  const C3D_TexInitParams params = {width, height, levels, fmt, GPU_TEX_2D, vram};
+
+  return C3D_TexInitWithParams(tex, NULL, params);
+}
+
+static void FlushTexels(texture_t *t);
 
 // After the CPU writes a texture in main memory: out of the CPU's cache, or
 // the GPU (and its copier) read part of the old memory: textures made
@@ -3971,7 +4083,7 @@ static void WriteTexels(texture_t *t, int xoffset, int yoffset, int width, int h
 static void FlushTexels(texture_t *t)
 {
   if (t->tex.data && !IsVRAM(t->tex.data))
-    GSPGPU_FlushDataCache(t->tex.data, t->tex.size);
+    GSPGPU_FlushDataCache(t->tex.data, TexTotal(t));
 }
 
 // A texture into VRAM, if there is room (some kept for the screens'
@@ -4012,17 +4124,17 @@ static void LogTextureMemory(void)
 
     if (IsVRAM(t->tex.data))
     {
-      vram += t->tex.size;
+      vram += TexTotal(t);
       ++count_vram;
     }
     else if (t->evictable)
     {
-      linear_evictable += t->tex.size;
+      linear_evictable += TexTotal(t);
       ++count_evictable;
     }
     else
     {
-      linear_kept += t->tex.size;
+      linear_kept += TexTotal(t);
       ++count_kept;
     }
   }
@@ -4043,7 +4155,8 @@ static void LogTextureMemory(void)
 static bool UploadToVRAM(texture_t *t, int tex_width, int tex_height, GPU_TEXCOLOR fmt,
                          GLenum format, const void *pixels)
 {
-  const u32 size = tex_width * tex_height * TexelBytes(fmt);
+  const int levels = MipLevels(tex_width, tex_height);
+  const u32 size = C3D_TexCalcTotalSize(tex_width * tex_height * TexelBytes(fmt), levels);
   u32 *staging, *shadow;
 
   if (in_frame || Closing())
@@ -4058,7 +4171,7 @@ static bool UploadToVRAM(texture_t *t, int tex_width, int tex_height, GPU_TEXCOL
   staging = linearAlloc(size);
   shadow = malloc(size);
 
-  if (!staging || !shadow || !C3D_TexInitVRAM(&t->tex, tex_width, tex_height, fmt))
+  if (!staging || !shadow || !NewTexture(&t->tex, tex_width, tex_height, fmt, levels, true))
   {
     linearFree(staging);
     free(shadow);
@@ -4067,6 +4180,7 @@ static bool UploadToVRAM(texture_t *t, int tex_width, int tex_height, GPU_TEXCOL
 
   memset(staging, 0, size);
   WriteTexelsTo(staging, t, 0, 0, t->width, t->height, format, pixels);
+  WriteMipmaps(staging, t);
   memcpy(shadow, staging, size);
   GSPGPU_FlushDataCache(staging, size);
   C3D_SyncTextureCopy(staging, 0, t->tex.data, 0, size, 8);
@@ -4084,13 +4198,13 @@ static bool MoveOutOfVRAM(texture_t *t)
   if (!t->shadow)
     return true;
 
-  MakeRoom(t->tex.size);
-  data = linearAlloc(t->tex.size);
+  MakeRoom(TexTotal(t));
+  data = linearAlloc(TexTotal(t));
 
   if (!data)
     return false;
 
-  memcpy(data, t->shadow, t->tex.size);
+  memcpy(data, t->shadow, TexTotal(t));
   FreeLater(t->tex.data);
   free(t->shadow);
   t->shadow = NULL;
@@ -4133,11 +4247,11 @@ static void MigrateToVRAM(void)
         || t->frame + 1 != frame_number)
       continue;
 
-    if (vramSpaceFree() < t->tex.size + VRAM_RESERVE)
+    if (vramSpaceFree() < TexTotal(t) + VRAM_RESERVE)
       return;
 
-    vram = vramAlloc(t->tex.size);
-    shadow = malloc(t->tex.size);
+    vram = vramAlloc(TexTotal(t));
+    shadow = malloc(TexTotal(t));
 
     if (!vram || !shadow)
     {
@@ -4155,9 +4269,9 @@ static void MigrateToVRAM(void)
       waited = true;
     }
 
-    memcpy(shadow, t->tex.data, t->tex.size);
+    memcpy(shadow, t->tex.data, TexTotal(t));
     FlushTexels(t); // (already, unless written by another way)
-    C3D_SyncTextureCopy(t->tex.data, 0, vram, 0, t->tex.size, 8); // waited for
+    C3D_SyncTextureCopy(t->tex.data, 0, vram, 0, TexTotal(t), 8); // waited for
     linearFree(t->tex.data);
     t->tex.data = vram;
     t->shadow = shadow;
@@ -4183,7 +4297,7 @@ void glTexImage2D(GLenum target_, GLint level, GLint internal_format, GLsizei wi
   const int tex_width = PowerOfTwo(width), tex_height = PowerOfTwo(height);
   GPU_TEXCOLOR fmt;
 
-  // One level: no mipmaps.
+  // The smaller levels are made here (WriteMipmaps).
   if (!t || level != 0)
     return;
 
@@ -4204,11 +4318,13 @@ void glTexImage2D(GLenum target_, GLint level, GLint internal_format, GLsizei wi
   t->keep_out = t->keep_out || !pixels; // made empty: the CPU fills it
 
   fmt = TexelFormat(format, width, height, pixels);
-  MakeRoom(tex_width * tex_height * TexelBytes(fmt));
+  const int levels = pixels ? MipLevels(tex_width, tex_height) : 0;
+
+  MakeRoom(C3D_TexCalcTotalSize(tex_width * tex_height * TexelBytes(fmt), levels));
 
   if (!(pixels && UploadToVRAM(t, tex_width, tex_height, fmt, format, pixels)))
   {
-    if (!C3D_TexInit(&t->tex, tex_width, tex_height, fmt))
+    if (!NewTexture(&t->tex, tex_width, tex_height, fmt, levels, false))
     {
       static int failures;
 
@@ -4223,10 +4339,14 @@ void glTexImage2D(GLenum target_, GLint level, GLint internal_format, GLsizei wi
     }
 
     if (pixels)
-      WriteTexels(t, 0, 0, width, height, format, pixels);
+    {
+      WriteTexelsTo(t->tex.data, t, 0, 0, width, height, format, pixels);
+      WriteMipmaps(t->tex.data, t);
+      FlushTexels(t);
+    }
     else
     {
-      memset(t->tex.data, 0, t->tex.size);
+      memset(t->tex.data, 0, TexTotal(t));
       FlushTexels(t);
     }
   }
@@ -4267,13 +4387,13 @@ void glTexSubImage2D(GLenum target_, GLint level, GLint xoffset, GLint yoffset,
     void *old = t->tex.data;
     void *copy;
 
-    MakeRoom(t->tex.size);
-    copy = linearAlloc(t->tex.size);
+    MakeRoom(TexTotal(t));
+    copy = linearAlloc(TexTotal(t));
 
     if (!copy)
       return;
 
-    memcpy(copy, old, t->tex.size);
+    memcpy(copy, old, TexTotal(t));
     FreeLater(old);
     t->tex.data = copy;
 
@@ -4281,7 +4401,9 @@ void glTexSubImage2D(GLenum target_, GLint level, GLint xoffset, GLint yoffset,
       texture_dirty = true;
   }
 
-  WriteTexels(t, xoffset, yoffset, width, height, format, pixels);
+  WriteTexelsTo(t->tex.data, t, xoffset, yoffset, width, height, format, pixels);
+  WriteMipmaps(t->tex.data, t);
+  FlushTexels(t);
 }
 
 void glGetTexLevelParameteriv(GLenum target_, GLint level, GLenum name, GLint *params)
@@ -4339,10 +4461,10 @@ static u32 ReadPixel(const u32 *color_buffer, int x, int y)
 {
   // In memory the target's rows run the other way from its window
   // coordinates (seen on the hardware: the screen wipe came out mirrored).
-  const int rx = y;
+  const int rx = y * y_scale;
   const int ry = x * x_scale;
 
-  return color_buffer[TexelOffset(rx, ry, TOP_HEIGHT)];
+  return color_buffer[TexelOffset(rx, ry, TARGET_HEIGHT)];
 }
 
 void glReadPixels(GLint x, GLint y, GLsizei width, GLsizei height, GLenum format,

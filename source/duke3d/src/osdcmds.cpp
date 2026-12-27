@@ -1610,6 +1610,7 @@ int32_t registerosdcommands(void)
         { "n3ds_touch_turn", "3DS: sliding on the bottom screen turns" CVAR_BOOL_OPTSTR, (void *)&n3ds_touch_turn, CVAR_BOOL, 0, 1 },
         { "n3ds_touch_speed", "3DS: touch turning speed", (void *)&n3ds_touch_speed, CVAR_INT, 1, 10 },
         { "n3ds_gpu_wide", "3DS: GPU mode: the top screen at 800x240 (not on the original 2DS)" CVAR_BOOL_OPTSTR, (void *)&n3ds_gpu_wide, CVAR_BOOL, 0, 1 },
+        { "n3ds_gpu_aa", "3DS: GPU mode: anti-aliasing" CVAR_BOOL_OPTSTR, (void *)&n3ds_gpu_aa, CVAR_BOOL, 0, 1 },
         { "n3ds_stereo", "3DS: GPU mode: stereo 3D with the 3D slider up (the top screen at 400x240 then)" CVAR_BOOL_OPTSTR, (void *)&n3ds_stereo, CVAR_BOOL, 0, 1 },
         { "n3ds_stereo_sep", "3DS: stereo 3D: half the eye distance at full slider (map units)", (void *)&n3ds_stereo_sep, CVAR_INT, 0, 256 },
         { "n3ds_stereo_conv", "3DS: stereo 3D: the distance at screen depth (map units)", (void *)&n3ds_stereo_conv, CVAR_INT, 64, 65536 },

@@ -168,6 +168,7 @@ extern int32_t n3ds_touch_turn;     // sliding on the bottom screen turns
 extern int32_t n3ds_touch_speed;    // 1-10
 extern int32_t n3ds_run_mode;       // see N3DS_RUN_*
 extern int32_t n3ds_gpu_wide;       // GPU mode: the top screen at 800x240
+extern int32_t n3ds_gpu_aa;         // GPU mode: anti-aliasing (480 rows drawn, 240 shown)
 extern int32_t n3ds_stereo;         // GPU mode: stereo 3D with the 3D slider up
 extern int32_t n3ds_stereo_sep;     // half the eye distance at full slider (map units)
 extern int32_t n3ds_stereo_conv;    // what is this far (map units) is at screen depth

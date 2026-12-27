@@ -132,7 +132,11 @@ struct glfiltermodes glfiltermodes[NUMGLFILTERMODES] = { { "GL_NEAREST",        
                                                          { "GL_LINEAR_MIPMAP_LINEAR",   GL_LINEAR_MIPMAP_LINEAR,   GL_LINEAR  } };
 
 int32_t glanisotropy = 16;
+#ifdef __3DS__
+int32_t gltexfiltermode = TEXFILTER_ON;
+#else
 int32_t gltexfiltermode = TEXFILTER_OFF;
+#endif
 
 #ifdef EDUKE32_GLES
 int32_t glusetexcompr = 2;
@@ -1941,6 +1945,9 @@ void uploadtexture(int32_t doalloc, vec2_t siz, int32_t texfmt,
 #endif
                                  0);
 
+#ifdef __3DS__
+    return; // pgl makes the smaller levels itself
+#endif
     // don't generate mipmaps if we're not going to use them
     if (!glusetexcache &&
         (glfiltermodes[gltexfiltermode].min == GL_NEAREST ||

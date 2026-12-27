@@ -44,6 +44,7 @@ static SDL_GLContext n3ds_gl_open(void)
 {
     n3ds_release_top();
     pglSetWide(n3ds_gpu_wide && n3ds_wide_supported());
+    pglSetAA(n3ds_gpu_aa);
 
     if (!pglCreateContext())
         return nullptr;
@@ -59,6 +60,7 @@ static void n3ds_gl_swap(void)
     int work_us, gpu_us;
 
     pglSetWide(n3ds_gpu_wide && n3ds_wide_supported());  // (the option may change)
+    pglSetAA(n3ds_gpu_aa);
     pglSwapBuffers();
     // The next frame in stereo with the 3D slider up (instead of wide).
     pglSetStereo(n3ds_stereo_wanted());

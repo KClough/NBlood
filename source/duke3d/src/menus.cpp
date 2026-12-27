@@ -824,6 +824,11 @@ static char const *MEOSN_N3DS_GPUWIDE[] = { "400x240", "800x240" };
 static MenuOptionSet_t MEOS_N3DS_GPUWIDE = MAKE_MENUOPTIONSET( MEOSN_N3DS_GPUWIDE, NULL, 0x2 );
 static MenuOption_t MEO_N3DS_GPUWIDE = MAKE_MENUOPTION( &MF_Redfont, &MEOS_N3DS_GPUWIDE, &n3ds_gpu_wide );
 static MenuEntry_t ME_N3DS_GPUWIDE = MAKE_MENUENTRY( "GPU resolution:", &MF_Redfont, &MEF_BigOptionsRt, &MEO_N3DS_GPUWIDE, Option );
+static MenuOption_t MEO_N3DS_GPUAA = MAKE_MENUOPTION( &MF_Redfont, &MEOS_OffOn, &n3ds_gpu_aa );
+static MenuEntry_t ME_N3DS_GPUAA = MAKE_MENUENTRY( "Anti-aliasing:", &MF_Redfont, &MEF_BigOptionsRt, &MEO_N3DS_GPUAA, Option );
+#ifdef TEXFILTER_MENU_OPTIONS
+static MenuEntry_t ME_N3DS_TEXTURES = MAKE_MENUENTRY( "Textures:", &MF_Redfont, &MEF_BigOptionsRt, &MEO_DISPLAYSETUP_TEXFILTER, Option );
+#endif
 #endif
 static MenuOption_t MEO_N3DS_FPS = MAKE_MENUOPTION( &MF_Redfont, &MEOS_OffOn, &n3ds_show_fps );
 static MenuEntry_t ME_N3DS_FPS = MAKE_MENUENTRY( "FPS counter:", &MF_Redfont, &MEF_BigOptionsRt, &MEO_N3DS_FPS, Option );
@@ -832,6 +837,10 @@ static MenuEntry_t *MEL_N3DS[] = {
 #ifdef USE_OPENGL
     &ME_N3DS_RENDERER,
     &ME_N3DS_GPUWIDE,
+    &ME_N3DS_GPUAA,
+#ifdef TEXFILTER_MENU_OPTIONS
+    &ME_N3DS_TEXTURES,
+#endif
 #endif
     &ME_N3DS_MAP,
     &ME_N3DS_STATUSBAR,
@@ -2745,6 +2754,10 @@ static void Menu_Pre(MenuID_t cm)
     case MENU_N3DS:
         // Only with the GPU, and where the wide mode exists.
         MenuEntry_HideOnCondition(&ME_N3DS_GPUWIDE, bpp <= 8 || !n3ds_wide_supported());
+        MenuEntry_HideOnCondition(&ME_N3DS_GPUAA, bpp <= 8);
+#ifdef TEXFILTER_MENU_OPTIONS
+        MenuEntry_HideOnCondition(&ME_N3DS_TEXTURES, bpp <= 8);
+#endif
         break;
 #endif
     case MENU_MAIN_INGAME:

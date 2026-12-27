@@ -49,6 +49,7 @@ int32_t n3ds_touch_turn   = 0;
 int32_t n3ds_touch_speed  = 4;
 int32_t n3ds_run_mode     = N3DS_RUN_HOLD;
 int32_t n3ds_gpu_wide     = 1;
+int32_t n3ds_gpu_aa       = 1;
 int32_t n3ds_stereo       = 1;
 int32_t n3ds_stereo_sep   = 16;
 int32_t n3ds_stereo_conv  = 768;

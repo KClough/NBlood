@@ -2886,6 +2886,13 @@ void G_N3DS_Init(void)
         g_n3dsConfigVersion = 4;
     }
 
+    // Smooth textures became the default (5: an earlier 3D build's).
+    if (g_n3dsConfigVersion < 6)
+    {
+        gltexfiltermode = TEXFILTER_ON;
+        g_n3dsConfigVersion = 6;
+    }
+
     n3ds_draw_bottom = N3DS_DrawBottom;
     n3ds_in_game = N3DS_InGame;
     n3ds_save_on_suspend = N3DS_SaveOnSuspend;

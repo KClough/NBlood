@@ -32,6 +32,10 @@ void pglDeleteContext(void);
 // twice the detail across, OpenGL's coordinates staying 400x240. Takes
 // effect at the next frame.
 void pglSetWide(bool wide);
+
+// Anti-aliasing: the image drawn at 480 rows, each two mixed into one of the
+// screen's 240 (also in stereo). Off by itself when the VRAM has no room.
+void pglSetAA(bool on);
 void pglSwapBuffers(void);
 
 // Stereo 3D on the top screen (the 3D slider up): a right eye's target
